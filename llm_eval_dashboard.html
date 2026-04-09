@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM Eval · Benchmark Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:       #0a0b0d;
+    --surface:  #111317;
+    --surface2: #181b20;
+    --border:   #23272e;
+    --border2:  #2d3340;
+    --text:     #e8eaf0;
+    --muted:    #6b7280;
+    --dim:      #3d4452;
+
+    --gpt:   #10a37f;
+    --claude:#d97757;
+    --gemini:#4285f4;
+
+    --gpt-bg:    rgba(16,163,127,.08);
+    --claude-bg: rgba(217,119,87,.08);
+    --gemini-bg: rgba(66,133,244,.08);
+
+    --accent: #f0f0f0;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    min-height: 100vh;
+    line-height: 1.6;
+  }
+
+  /* ── Layout ── */
+  .shell { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 28px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--mono);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: .08em;
+    color: var(--accent);
+  }
+  .logo-mark {
+    width: 28px; height: 28px;
+    background: var(--accent);
+    border-radius: 6px;
+    display: grid; place-items: center;
+    color: var(--bg);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .sidebar-section { display: flex; flex-direction: column; gap: 8px; }
+  .sidebar-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+
+  .key-input {
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .key-row { display: flex; align-items: center; gap: 6px; }
+  .key-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  }
+  .key-row input {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text);
+    outline: none;
+    transition: border-color .2s;
+  }
+  .key-row input:focus { border-color: var(--border2); }
+  .key-row input::placeholder { color: var(--dim); }
+
+  .model-toggle { display: flex; flex-direction: column; gap: 6px; }
+  .model-chip {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: all .15s;
+    user-select: none;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .model-chip.active { border-color: currentColor; }
+  .model-chip:not(.active) { opacity: .45; }
+  .model-chip[data-model="gpt"]    { color: var(--gpt);    background: var(--gpt-bg);    }
+  .model-chip[data-model="claude"] { color: var(--claude); background: var(--claude-bg); }
+  .model-chip[data-model="gemini"] { color: var(--gemini); background: var(--gemini-bg); }
+  .chip-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  .metrics-list { display: flex; flex-direction: column; gap: 5px; }
+  .metric-item {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--muted);
+    padding: 5px 0;
+    cursor: pointer;
+    transition: color .15s;
+  }
+  .metric-item.on { color: var(--text); }
+  .metric-item .mcheck {
+    width: 14px; height: 14px;
+    border-radius: 4px;
+    border: 1px solid var(--border2);
+    display: grid; place-items: center;
+    font-size: 9px;
+    transition: all .15s;
+  }
+  .metric-item.on .mcheck {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bg);
+  }
+
+  textarea.prompt-box {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    font-family: var(--sans);
+    font-size: 13px;
+    color: var(--text);
+    resize: vertical;
+    min-height: 90px;
+    outline: none;
+    line-height: 1.5;
+    transition: border-color .2s;
+  }
+  textarea.prompt-box:focus { border-color: var(--border2); }
+
+  .preset-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .preset {
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 20px;
+    border: 1px solid var(--border2);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all .15s;
+    font-family: var(--mono);
+  }
+  .preset:hover { color: var(--text); border-color: var(--dim); }
+
+  .run-btn {
+    width: 100%;
+    padding: 11px;
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    cursor: pointer;
+    transition: opacity .15s, transform .1s;
+  }
+  .run-btn:hover { opacity: .9; }
+  .run-btn:active { transform: scale(.98); }
+  .run-btn:disabled { opacity: .35; cursor: not-allowed; }
+
+  /* ── Main ── */
+  .main { padding: 32px 36px; display: flex; flex-direction: column; gap: 28px; }
+
+  .page-header {
+    display: flex; align-items: baseline; justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 16px;
+  }
+  .page-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .run-count {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--dim);
+  }
+
+  /* ── Stat cards ── */
+  .stat-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    position: relative;
+    overflow: hidden;
+  }
+  .stat-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  }
+  .stat-card[data-model="gpt"]::before    { background: var(--gpt); }
+  .stat-card[data-model="claude"]::before { background: var(--claude); }
+  .stat-card[data-model="gemini"]::before { background: var(--gemini); }
+  .stat-model {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .stat-card[data-model="gpt"]    .stat-model { color: var(--gpt); }
+  .stat-card[data-model="claude"] .stat-model { color: var(--claude); }
+  .stat-card[data-model="gemini"] .stat-model { color: var(--gemini); }
+  .stat-score {
+    font-family: var(--mono);
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  .stat-label { font-size: 11px; color: var(--muted); }
+  .stat-sub {
+    display: flex; gap: 12px; margin-top: 12px;
+  }
+  .stat-sub-item { display: flex; flex-direction: column; gap: 2px; }
+  .stat-sub-val { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--text); }
+  .stat-sub-lab { font-size: 10px; color: var(--dim); }
+
+  /* ── Panels row ── */
+  .panels-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .panel-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+
+  /* ── Responses grid ── */
+  .responses {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+  .response-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .response-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .response-model {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+  .response-card[data-model="gpt"]    .response-model { color: var(--gpt); }
+  .response-card[data-model="claude"] .response-model { color: var(--claude); }
+  .response-card[data-model="gemini"] .response-model { color: var(--gemini); }
+
+  .response-meta {
+    display: flex; gap: 8px; align-items: center;
+  }
+  .meta-pill {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    background: var(--surface2);
+    border-radius: 4px;
+    padding: 2px 6px;
+  }
+  .response-body {
+    padding: 14px;
+    font-size: 13px;
+    line-height: 1.65;
+    color: var(--text);
+    min-height: 120px;
+    max-height: 280px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .response-body.loading {
+    color: var(--dim);
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .response-body.error { color: #f09595; font-family: var(--mono); font-size: 11px; }
+
+  .response-scores {
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    display: flex; gap: 10px; flex-wrap: wrap;
+  }
+  .score-chip {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 1px;
+    font-family: var(--mono);
+  }
+  .score-val { font-size: 13px; font-weight: 700; color: var(--text); }
+  .score-lab { font-size: 9px; text-transform: uppercase; color: var(--dim); letter-spacing: .08em; }
+
+  /* ── Score bars ── */
+  .score-bars { display: flex; flex-direction: column; gap: 10px; }
+  .bar-row { display: flex; flex-direction: column; gap: 4px; }
+  .bar-label {
+    display: flex; justify-content: space-between;
+    font-size: 11px; color: var(--muted);
+    font-family: var(--mono);
+  }
+  .bar-track {
+    height: 6px;
+    background: var(--surface2);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%; border-radius: 3px;
+    transition: width .6s cubic-bezier(.16,1,.3,1);
+    width: 0;
+  }
+
+  /* ── Table ── */
+  .history-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .history-table th {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--dim);
+    padding: 0 12px 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  .history-table td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+    color: var(--text);
+  }
+  .history-table tr:last-child td { border-bottom: none; }
+  .history-table tr:hover td { background: var(--surface2); }
+  .winner-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 4px;
+  }
+
+  /* ── Radar chart ── */
+  .chart-wrap { position: relative; height: 220px; display: flex; justify-content: center; }
+
+  /* ── Dot loader ── */
+  @keyframes blink { 0%,80%,100%{opacity:.15} 40%{opacity:1} }
+  .dot-loader { display: flex; gap: 4px; align-items: center; }
+  .dot-loader span {
+    width: 5px; height: 5px; border-radius: 50%; background: var(--dim);
+    animation: blink 1.2s infinite;
+  }
+  .dot-loader span:nth-child(2) { animation-delay: .2s; }
+  .dot-loader span:nth-child(3) { animation-delay: .4s; }
+
+  /* ── Empty state ── */
+  .empty {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.8;
+  }
+
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+    <div class="logo">
+      <div class="logo-mark">E</div>
+      LLM EVAL
+    </div>
+
+    <!-- API Keys -->
+    <div class="sidebar-section">
+      <div class="sidebar-label">API Keys</div>
+      <div class="key-input">
+        <div class="key-row">
+          <div class="key-dot" style="background:var(--gpt)"></div>
+          <input type="password" id="key-openai" placeholder="OpenAI key (sk-...)">
+        </div>
+        <div class="key-row">
+          <div class="key-dot" style="background:var(--claude)"></div>
+          <input type="password" id="key-anthropic" placeholder="Anthropic key (sk-ant-...)">
+        </div>
+        <div class="key-row">
+          <div class="key-dot" style="background:var(--gemini)"></div>
+          <input type="password" id="key-gemini" placeholder="Gemini key (AIza...)">
+        </div>
+      </div>
+    </div>
+
+    <!-- Models -->
+    <div class="sidebar-section">
+      <div class="sidebar-label">Models</div>
+      <div class="model-toggle">
+        <div class="model-chip active" data-model="gpt" onclick="toggleModel(this)">
+          <span class="chip-dot"></span>GPT-4o
+        </div>
+        <div class="model-chip active" data-model="claude" onclick="toggleModel(this)">
+          <span class="chip-dot"></span>Claude Sonnet 4.5
+        </div>
+        <div class="model-chip active" data-model="gemini" onclick="toggleModel(this)">
+          <span class="chip-dot"></span>Gemini 1.5 Flash
+        </div>
+      </div>
+    </div>
+
+    <!-- Metrics -->
+    <div class="sidebar-section">
+      <div class="sidebar-label">Scoring Metrics</div>
+      <div class="metrics-list">
+        <div class="metric-item on" data-metric="accuracy" onclick="toggleMetric(this)">
+          <div class="mcheck">✓</div>Accuracy
+        </div>
+        <div class="metric-item on" data-metric="clarity" onclick="toggleMetric(this)">
+          <div class="mcheck">✓</div>Clarity
+        </div>
+        <div class="metric-item on" data-metric="depth" onclick="toggleMetric(this)">
+          <div class="mcheck">✓</div>Depth
+        </div>
+        <div class="metric-item on" data-metric="conciseness" onclick="toggleMetric(this)">
+          <div class="mcheck">✓</div>Conciseness
+        </div>
+        <div class="metric-item on" data-metric="usefulness" onclick="toggleMetric(this)">
+          <div class="mcheck">✓</div>Usefulness
+        </div>
+      </div>
+    </div>
+
+    <!-- Prompt -->
+    <div class="sidebar-section" style="flex:1">
+      <div class="sidebar-label">Prompt</div>
+      <textarea class="prompt-box" id="prompt" placeholder="Enter your test prompt...">Explain how neural networks learn using backpropagation. Keep it concise and clear for a CS student.</textarea>
+      <div class="sidebar-label" style="margin-top:8px">Presets</div>
+      <div class="preset-chips">
+        <div class="preset" onclick="setPreset('code')">code</div>
+        <div class="preset" onclick="setPreset('explain')">explain</div>
+        <div class="preset" onclick="setPreset('reason')">reason</div>
+        <div class="preset" onclick="setPreset('creative')">creative</div>
+        <div class="preset" onclick="setPreset('math')">math</div>
+      </div>
+    </div>
+
+    <button class="run-btn" id="run-btn" onclick="runEval()">▶ RUN EVALUATION</button>
+  </aside>
+
+  <!-- ── Main content ── -->
+  <main class="main">
+
+    <div class="page-header">
+      <div class="page-title">Benchmark Results</div>
+      <div class="run-count" id="run-count">0 evaluations run</div>
+    </div>
+
+    <!-- Stat cards -->
+    <div class="stat-row">
+      <div class="stat-card" data-model="gpt">
+        <div class="stat-model">GPT-4o</div>
+        <div class="stat-score" id="stat-gpt">—</div>
+        <div class="stat-label">avg. score</div>
+        <div class="stat-sub">
+          <div class="stat-sub-item">
+            <div class="stat-sub-val" id="lat-gpt">—</div>
+            <div class="stat-sub-lab">latency (s)</div>
+          </div>
+          <div class="stat-sub-item">
+            <div class="stat-sub-val" id="tok-gpt">—</div>
+            <div class="stat-sub-lab">tokens</div>
+          </div>
+          <div class="stat-sub-item">
+            <div class="stat-sub-val" id="wins-gpt">0</div>
+            <div class="stat-sub-lab">wins</div>
+          </div>
+        </div>
+      </div>
+      <div class="stat-card" data-model="claude">
+        <div class="stat-model">Claude Sonnet</div>
+        <div class="stat-score" id="stat-claude">—</div>
+        <div class="stat-label">avg. score</div>
+        <div class="stat-sub">
+          <div class="stat-sub-item">
+            <div class="stat-sub-val" id="lat-claude">—</div>
+            <div class="stat-sub-lab">latency (s)</div>
+          </div>
+          <div class="stat-sub-item">
+            <div class="stat-sub-val" id="tok-claude">—</div>
+            <div class="stat-sub-lab">tokens</div>
+          </div>
+          <div class="stat-sub-item">
+            <div class="stat-sub-val" id="wins-claude">0</div>
+            <div class="stat-sub-lab">wins</div>
+          </div>
+        </div>
+      </div>
+      <div class="stat-card" data-model="gemini">
+        <div class="stat-model">Gemini 1.5</div>
+        <div class="stat-score" id="stat-gemini">—</div>
+        <div class="stat-label">avg. score</div>
+        <div class="stat-sub">
+          <div class="stat-sub-item">
+            <div class="stat-sub-val" id="lat-gemini">—</div>
+            <div class="stat-sub-lab">latency (s)</div>
+          </div>
+          <div class="stat-sub-item">
+            <div class="stat-sub-val" id="tok-gemini">—</div>
+            <div class="stat-sub-lab">tokens</div>
+          </div>
+          <div class="stat-sub-item">
+            <div class="stat-sub-val" id="wins-gemini">0</div>
+            <div class="stat-sub-lab">wins</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Responses -->
+    <div class="responses" id="responses">
+      <div class="response-card" data-model="gpt">
+        <div class="response-header">
+          <div class="response-model">GPT-4o</div>
+          <div class="response-meta">
+            <span class="meta-pill" id="lat-pill-gpt">—</span>
+            <span class="meta-pill" id="tok-pill-gpt">—</span>
+          </div>
+        </div>
+        <div class="response-body" id="resp-gpt"><div class="empty">Run an evaluation to see responses</div></div>
+        <div class="response-scores" id="scores-gpt"></div>
+      </div>
+      <div class="response-card" data-model="claude">
+        <div class="response-header">
+          <div class="response-model">Claude Sonnet</div>
+          <div class="response-meta">
+            <span class="meta-pill" id="lat-pill-claude">—</span>
+            <span class="meta-pill" id="tok-pill-claude">—</span>
+          </div>
+        </div>
+        <div class="response-body" id="resp-claude"><div class="empty">Run an evaluation to see responses</div></div>
+        <div class="response-scores" id="scores-claude"></div>
+      </div>
+      <div class="response-card" data-model="gemini">
+        <div class="response-header">
+          <div class="response-model">Gemini 1.5</div>
+          <div class="response-meta">
+            <span class="meta-pill" id="lat-pill-gemini">—</span>
+            <span class="meta-pill" id="tok-pill-gemini">—</span>
+          </div>
+        </div>
+        <div class="response-body" id="resp-gemini"><div class="empty">Run an evaluation to see responses</div></div>
+        <div class="response-scores" id="scores-gemini"></div>
+      </div>
+    </div>
+
+    <!-- Charts + bars -->
+    <div class="panels-row">
+      <div class="panel">
+        <div class="panel-title">Metric breakdown</div>
+        <div class="score-bars" id="score-bars">
+          <div class="empty" style="padding:16px 0">No data yet</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Radar comparison</div>
+        <div class="chart-wrap">
+          <canvas id="radar-chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- History table -->
+    <div class="panel">
+      <div class="panel-title">Evaluation history</div>
+      <table class="history-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Prompt (preview)</th>
+            <th>GPT-4o</th>
+            <th>Claude</th>
+            <th>Gemini</th>
+            <th>Winner</th>
+          </tr>
+        </thead>
+        <tbody id="history-body">
+          <tr><td colspan="6"><div class="empty">No evaluations yet</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+  </main>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+const state = {
+  runs: 0,
+  history: [],
+  totals: { gpt: [], claude: [], gemini: [] },
+  wins: { gpt: 0, claude: 0, gemini: 0 },
+  activeModels: new Set(['gpt','claude','gemini']),
+  activeMetrics: new Set(['accuracy','clarity','depth','conciseness','usefulness']),
+};
+
+const PRESETS = {
+  code:     "Write a Python function that finds all prime numbers up to N using the Sieve of Eratosthenes. Add clear comments.",
+  explain:  "Explain how neural networks learn using backpropagation. Keep it concise and clear for a CS student.",
+  reason:   "A bat and ball cost $1.10 together. The bat costs $1 more than the ball. How much does the ball cost? Show your reasoning.",
+  creative: "Write a two-paragraph story opening about a software engineer who discovers their code is running on an alien computer.",
+  math:     "What is the sum of the first 100 positive integers? Show at least two different approaches.",
+};
+
+let radarChart = null;
+
+// ── Toggles ────────────────────────────────────────────────────────────────
+function toggleModel(el) {
+  const m = el.dataset.model;
+  if (state.activeModels.has(m)) {
+    if (state.activeModels.size <= 1) return; // keep at least one
+    state.activeModels.delete(m);
+    el.classList.remove('active');
+  } else {
+    state.activeModels.add(m);
+    el.classList.add('active');
+  }
+}
+
+function toggleMetric(el) {
+  const m = el.dataset.metric;
+  if (state.activeMetrics.has(m)) {
+    if (state.activeMetrics.size <= 1) return;
+    state.activeMetrics.delete(m);
+    el.classList.remove('on');
+    el.querySelector('.mcheck').textContent = '';
+  } else {
+    state.activeMetrics.add(m);
+    el.classList.add('on');
+    el.querySelector('.mcheck').textContent = '✓';
+  }
+}
+
+function setPreset(key) {
+  document.getElementById('prompt').value = PRESETS[key];
+}
+
+// ── Scoring: LLM-as-judge via Claude ──────────────────────────────────────
+async function scoreResponse(apiKey, prompt, response, metrics) {
+  const metricList = [...metrics].join(', ');
+  const judgePrompt = `You are an objective LLM evaluator. Score this response on a scale of 1-10 for each metric.
+
+ORIGINAL PROMPT: ${prompt}
+
+RESPONSE TO EVALUATE:
+${response}
+
+Score these metrics: ${metricList}
+
+Return ONLY a JSON object like: {"accuracy":8,"clarity":7,"depth":6,"conciseness":9,"usefulness":8}
+Only include the metrics I listed. No other text.`;
+
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 200,
+      messages: [{ role: 'user', content: judgePrompt }],
+    }),
+  });
+
+  if (!res.ok) throw new Error('Scoring failed');
+  const data = await res.json();
+  const text = data.content[0].text.trim();
+  const jsonMatch = text.match(/\{[^}]+\}/);
+  if (!jsonMatch) throw new Error('Bad score format');
+  return JSON.parse(jsonMatch[0]);
+}
+
+// ── API callers ────────────────────────────────────────────────────────────
+async function callGPT(apiKey, prompt) {
+  const t0 = performance.now();
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model: 'gpt-4o',
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: 600,
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || `OpenAI ${res.status}`);
+  }
+  const data = await res.json();
+  return {
+    text: data.choices[0].message.content,
+    latency: ((performance.now() - t0) / 1000).toFixed(2),
+    tokens: data.usage?.completion_tokens || '—',
+  };
+}
+
+async function callClaude(apiKey, prompt) {
+  const t0 = performance.now();
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 600,
+      messages: [{ role: 'user', content: prompt }],
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || `Anthropic ${res.status}`);
+  }
+  const data = await res.json();
+  return {
+    text: data.content[0].text,
+    latency: ((performance.now() - t0) / 1000).toFixed(2),
+    tokens: data.usage?.output_tokens || '—',
+  };
+}
+
+async function callGemini(apiKey, prompt) {
+  const t0 = performance.now();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { maxOutputTokens: 600 },
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error?.message || `Gemini ${res.status}`);
+  }
+  const data = await res.json();
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const tokens = data.usageMetadata?.candidatesTokenCount || '—';
+  return { text, latency: ((performance.now() - t0) / 1000).toFixed(2), tokens };
+}
+
+// ── Loading state helpers ──────────────────────────────────────────────────
+function setLoading(model) {
+  const el = document.getElementById(`resp-${model}`);
+  el.className = 'response-body loading';
+  el.innerHTML = '<div class="dot-loader"><span></span><span></span><span></span></div><span>Generating...</span>';
+  document.getElementById(`lat-pill-${model}`).textContent = '—';
+  document.getElementById(`tok-pill-${model}`).textContent = '—';
+  document.getElementById(`scores-${model}`).innerHTML = '';
+}
+
+function setError(model, msg) {
+  const el = document.getElementById(`resp-${model}`);
+  el.className = 'response-body error';
+  el.textContent = '⚠ ' + msg;
+}
+
+function setResult(model, result, scores) {
+  const el = document.getElementById(`resp-${model}`);
+  el.className = 'response-body';
+  el.textContent = result.text;
+  document.getElementById(`lat-pill-${model}`).textContent = result.latency + 's';
+  document.getElementById(`tok-pill-${model}`).textContent = result.tokens + ' tok';
+  document.getElementById(`lat-${model}`).textContent = result.latency;
+  document.getElementById(`tok-${model}`).textContent = result.tokens;
+
+  // Score chips
+  const scoresEl = document.getElementById(`scores-${model}`);
+  if (scores) {
+    scoresEl.innerHTML = Object.entries(scores).map(([k, v]) =>
+      `<div class="score-chip"><div class="score-val">${v}</div><div class="score-lab">${k.slice(0,3)}</div></div>`
+    ).join('');
+  }
+}
+
+// ── Update summary stats ───────────────────────────────────────────────────
+function updateStats() {
+  ['gpt','claude','gemini'].forEach(m => {
+    const arr = state.totals[m];
+    if (!arr.length) return;
+    const avg = (arr.reduce((a,b)=>a+b,0)/arr.length).toFixed(1);
+    document.getElementById(`stat-${m}`).textContent = avg;
+    document.getElementById(`wins-${m}`).textContent = state.wins[m];
+  });
+  document.getElementById('run-count').textContent = `${state.runs} evaluation${state.runs!==1?'s':''} run`;
+}
+
+// ── Score bars ─────────────────────────────────────────────────────────────
+function updateBars(allScores) {
+  const metrics = [...state.activeMetrics];
+  const colors = { gpt: '#10a37f', claude: '#d97757', gemini: '#4285f4' };
+  const models = [...state.activeModels];
+
+  const barsEl = document.getElementById('score-bars');
+  barsEl.innerHTML = '';
+
+  metrics.forEach(metric => {
+    const row = document.createElement('div');
+    row.className = 'bar-row';
+
+    models.forEach(m => {
+      const val = allScores[m]?.[metric];
+      if (val == null) return;
+      const pct = (val / 10 * 100).toFixed(0);
+      row.innerHTML += `
+        <div class="bar-label">
+          <span style="color:${colors[m]}">${m === 'gpt' ? 'GPT' : m === 'claude' ? 'Claude' : 'Gemini'} · ${metric}</span>
+          <span>${val}/10</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="background:${colors[m]};width:${pct}%"></div>
+        </div>
+      `;
+    });
+    barsEl.appendChild(row);
+  });
+}
+
+// ── Radar chart ────────────────────────────────────────────────────────────
+function updateRadar(allScores) {
+  const metrics = [...state.activeMetrics];
+  const colors = {
+    gpt:    { border: '#10a37f', bg: 'rgba(16,163,127,.15)' },
+    claude: { border: '#d97757', bg: 'rgba(217,119,87,.15)' },
+    gemini: { border: '#4285f4', bg: 'rgba(66,133,244,.15)' },
+  };
+
+  const datasets = [...state.activeModels].map(m => ({
+    label: m === 'gpt' ? 'GPT-4o' : m === 'claude' ? 'Claude' : 'Gemini',
+    data: metrics.map(met => allScores[m]?.[met] ?? 0),
+    borderColor: colors[m].border,
+    backgroundColor: colors[m].bg,
+    borderWidth: 2,
+    pointBackgroundColor: colors[m].border,
+    pointRadius: 3,
+  }));
+
+  const ctx = document.getElementById('radar-chart').getContext('2d');
+  if (radarChart) radarChart.destroy();
+
+  radarChart = new Chart(ctx, {
+    type: 'radar',
+    data: { labels: metrics.map(m => m.charAt(0).toUpperCase()+m.slice(1)), datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: '#6b7280', font: { family: 'JetBrains Mono', size: 10 } } } },
+      scales: {
+        r: {
+          min: 0, max: 10,
+          ticks: { stepSize: 2, color: '#3d4452', font: { family: 'JetBrains Mono', size: 9 }, backdropColor: 'transparent' },
+          grid: { color: '#23272e' },
+          pointLabels: { color: '#6b7280', font: { family: 'JetBrains Mono', size: 10 } },
+          angleLines: { color: '#23272e' },
+        }
+      }
+    }
+  });
+}
+
+// ── History table ──────────────────────────────────────────────────────────
+function updateHistory(prompt, scores, winner) {
+  const tbody = document.getElementById('history-body');
+  if (state.runs === 1) tbody.innerHTML = '';
+
+  const winColors = { gpt: '#10a37f', claude: '#d97757', gemini: '#4285f4' };
+  const winLabel = { gpt: 'GPT-4o', claude: 'Claude', gemini: 'Gemini' };
+  const avg = m => {
+    const s = scores[m];
+    if (!s) return '—';
+    const vals = Object.values(s);
+    return (vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(1);
+  };
+
+  const row = document.createElement('tr');
+  row.innerHTML = `
+    <td style="font-family:var(--mono);color:var(--muted)">${state.runs}</td>
+    <td style="color:var(--muted);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${prompt.slice(0,60)}…</td>
+    <td style="font-family:var(--mono);color:var(--gpt)">${avg('gpt')}</td>
+    <td style="font-family:var(--mono);color:var(--claude)">${avg('claude')}</td>
+    <td style="font-family:var(--mono);color:var(--gemini)">${avg('gemini')}</td>
+    <td><span class="winner-badge" style="background:${winColors[winner]}22;color:${winColors[winner]}">${winLabel[winner]}</span></td>
+  `;
+  tbody.prepend(row);
+}
+
+// ── Main eval runner ───────────────────────────────────────────────────────
+async function runEval() {
+  const prompt = document.getElementById('prompt').value.trim();
+  if (!prompt) return;
+
+  const keys = {
+    gpt:    document.getElementById('key-openai').value.trim(),
+    claude: document.getElementById('key-anthropic').value.trim(),
+    gemini: document.getElementById('key-gemini').value.trim(),
+  };
+
+  const btn = document.getElementById('run-btn');
+  btn.disabled = true;
+  btn.textContent = '⏳ RUNNING...';
+
+  // Set loading on active models
+  state.activeModels.forEach(m => setLoading(m));
+
+  const callers = { gpt: callGPT, claude: callClaude, gemini: callGemini };
+  const allScores = {};
+  const allResults = {};
+
+  // Run model calls in parallel
+  const modelCalls = [...state.activeModels].map(async m => {
+    const key = keys[m];
+    if (!key) {
+      setError(m, `No API key set for ${m}`);
+      return;
+    }
+    try {
+      const result = await callers[m](key, prompt);
+      allResults[m] = result;
+
+      // Score using Claude as judge (requires Anthropic key)
+      let scores = null;
+      if (keys.claude && result.text) {
+        try {
+          scores = await scoreResponse(keys.claude, prompt, result.text, state.activeMetrics);
+          allScores[m] = scores;
+          const vals = Object.values(scores);
+          const avg = vals.reduce((a,b)=>a+b,0)/vals.length;
+          state.totals[m].push(avg);
+        } catch(e) {
+          console.warn('Scoring failed for', m, e);
+        }
+      }
+      setResult(m, result, scores);
+    } catch(e) {
+      setError(m, e.message);
+    }
+  });
+
+  await Promise.all(modelCalls);
+
+  // Determine winner
+  let winner = null;
+  let bestScore = -1;
+  Object.entries(allScores).forEach(([m, s]) => {
+    const vals = Object.values(s);
+    const avg = vals.reduce((a,b)=>a+b,0)/vals.length;
+    if (avg > bestScore) { bestScore = avg; winner = m; }
+  });
+  if (winner) state.wins[winner]++;
+
+  state.runs++;
+  updateStats();
+
+  if (Object.keys(allScores).length > 0) {
+    updateBars(allScores);
+    updateRadar(allScores);
+  }
+
+  if (winner) updateHistory(prompt, allScores, winner);
+
+  btn.disabled = false;
+  btn.textContent = '▶ RUN EVALUATION';
+}
+</script>
+</body>
+</html>
